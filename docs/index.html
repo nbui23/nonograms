@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A nonogram solver that learns from its mistakes</title>
+<meta name="description" content="How a fast nonogram solver works, with live animations and measured results.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3'%3E%3Cpath fill='%231d2f8f' d='M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM0 2h3v1H0z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Gabarito:wght@500;700&display=swap">
+<style>
+:root {
+  --ink: #1d2f8f; --text: #1b2240; --soft: #545c7d; --line: #c9dcef; --paper: #fff;
+  --marker: #ffe45c; --red: #d3263a; --u: min(23px, (100vw - 40px) / 24);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--text); font: 18px/1.6 "Atkinson Hyperlegible", sans-serif; overflow-x: hidden; }
+h1, h2, button, .clue, .axis { font-family: Gabarito, sans-serif; }
+h1 { font-size: clamp(2.5rem, 5.4vw, 4.3rem); line-height: 1; letter-spacing: -.02em; margin: 0 0 1.5rem; color: var(--ink); }
+h2 { font-size: clamp(1.7rem, 3vw, 2.3rem); line-height: 1.1; margin: 0 0 1rem; color: var(--ink); text-wrap: balance; }
+p { margin: 0 0 1rem; max-width: 36em; }
+a { color: var(--ink); text-underline-offset: .15em; }
+section, .hero-in, footer { width: min(1120px, 100% - 40px); margin-inline: auto; }
+section { padding-block: 5rem 0; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2rem 4.5rem; align-items: start; }
+.pair.flip { grid-template-columns: auto minmax(0, 1fr); }
+.pair.flip > :first-child { order: 2; }
+
+/* The hero puzzle sits on the same squares as the sheet of paper behind it. */
+.hero { overflow: hidden; padding-block: calc(3 * var(--u)) calc(2 * var(--u)); border-bottom: 2px solid var(--ink); }
+.hero .pair { align-items: center; }
+.hero .words, .hero .board, .hero .controls { position: relative; z-index: 1; }
+.sheet { position: relative; }
+.sheet::before {
+  content: ""; position: absolute; inset: calc(-90 * var(--u)); pointer-events: none;
+  background: linear-gradient(var(--line) 1px, transparent 1px) 0 0 / var(--u) var(--u), linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / var(--u) var(--u);
+}
+.words { background: var(--paper); padding: 1.5rem 1.5rem .75rem; margin-left: -1.5rem; }
+
+.board { display: block; overflow: visible; }
+.board .grid { stroke: var(--line); stroke-width: .045; fill: none; }
+.board .frame { stroke: var(--ink); stroke-width: .09; fill: none; }
+.board .ground { fill: var(--paper); }
+.clue { font-size: .68px; font-weight: 500; fill: var(--text); text-anchor: middle; }
+.ink { fill: var(--ink); transform-box: fill-box; transform-origin: center; transform: scale(0); transition: transform .22s cubic-bezier(.3, 1.5, .6, 1), opacity .3s; }
+.dot { fill: #9fb2cc; transform-box: fill-box; transform-origin: center; transform: scale(0); transition: transform .2s, opacity .3s; }
+.on { transform: none; }
+.faded { opacity: .22; }
+.light { fill: var(--marker); opacity: 0; transition: opacity .15s; mix-blend-mode: multiply; }
+.light.show { opacity: .85; }
+.light.wrong { fill: #f6a3ad; }
+.ring { fill: none; stroke: var(--red); stroke-width: .16; }
+.ring.old { opacity: .25; }
+.ringnum { fill: #fff; font: 700 .6px Gabarito, sans-serif; text-anchor: middle; paint-order: stroke; stroke: var(--red); stroke-width: .28; stroke-linejoin: round; }
+
+.controls { display: flex; align-items: center; gap: 1rem; margin-top: 1rem; }
+button { font-size: 1rem; font-weight: 500; color: #fff; background: var(--ink); border: 2px solid var(--ink); padding: .45rem 1.1rem; cursor: pointer; min-width: 6.2rem; }
+button.quiet { background: var(--paper); color: var(--ink); }
+button:hover { background: #31479f; color: #fff; }
+button:disabled { opacity: .35; cursor: default; }
+button:focus-visible, input:focus-visible, a:focus-visible, .pick:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+input[type=range] { flex: 1; min-width: 0; accent-color: var(--ink); height: 2rem; }
+.say { min-height: 8.2em; }
+.say b { color: var(--red); }
+.rule { background: var(--marker); padding: .1em .3em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.note { color: var(--soft); font-size: .92rem; }
+
+#lines { width: min(500px, 100vw - 40px); }
+.pick { cursor: pointer; fill: transparent; }
+.pick:hover { fill: #1d2f8f18; }
+.way { transition: opacity .25s; }
+.way.out { opacity: .1; }
+.way.now rect { fill: var(--red); }
+.ways rect { fill: #7f8fc9; }
+
+table { border-collapse: collapse; width: 100%; max-width: 680px; font-variant-numeric: tabular-nums; margin: 1.5rem 0; }
+th, td { text-align: right; padding: .42rem .5rem; border-bottom: 1px solid var(--line); }
+th { font-weight: 700; border-bottom: 2px solid var(--ink); vertical-align: bottom; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+.scroll { overflow-x: auto; }
+.chart { width: 100%; display: block; margin: 1.5rem 0 1rem; overflow: visible; }
+.axis { font-size: .5px; fill: var(--text); text-anchor: middle; }
+.ms { display: grid; grid-template-columns: repeat(auto-fill, 12px); gap: 2px; margin: .4rem 0 1.6rem; max-width: 658px; }
+.ms i { height: 12px; background: #cfe0f1; }
+.ms i.us { background: var(--red); }
+pre { background: #eef4fb; padding: 1rem 1.2rem; overflow-x: auto; font-size: .95rem; line-height: 1.5; max-width: 680px; }
+footer { padding-block: 4rem; }
+@media (max-width: 920px) {
+  .pair, .pair.flip { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+  .pair.flip > :first-child { order: 0; }
+  .words { margin-inline: 0; padding: 1rem; }
+  section { padding-top: 3.5rem; }
+  .say { min-height: 9.8em; }
+}
+@media (max-width: 600px) {
+  .axis { font-size: .95px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="hero"><div class="hero-in pair">
+  <div class="words">
+    <h1>This nonogram solver learns from its mistakes</h1>
+    <p>The numbers say how long each run of filled cells is, in order. From those numbers alone you have to find the picture.</p>
+    <p>A typical random 25x25 puzzle takes this solver less than 0.1 milliseconds. It also solves three puzzles that no solver in the best-known survey could finish.</p>
+    <p><a href="https://github.com/nbui23/nonograms">Code on GitHub</a></p>
+  </div>
+  <div class="sheet">
+    <svg class="board" id="dog" role="img" aria-label="A 20 by 20 nonogram that fills in line by line and shows a sitting dog"></svg>
+    <div class="controls"><button id="dogPlay">Pause</button><input id="dogAt" type="range" min="0" value="0" aria-label="Step of the solution"></div>
+  </div>
+</div></header>
+
+<section class="pair flip">
+  <div>
+    <h2>Look at one line at a time</h2>
+    <p>Take one row and every way to place its blocks. If a cell is filled in all of them, it must be filled. If it is filled in none of them, it must be empty.</p>
+    <p>Click a cell in the top row to fix it. Click again to change it. The placements that no longer fit fade out, and the bottom row shows what is certain.</p>
+    <p>The real solver never lists the placements. It stores the whole line in one machine number, so a few operations move a block through all its positions at once. It also remembers lines that it solved before.</p>
+    <div class="controls"><button id="linePlay">Run through</button><button id="lineClear" class="quiet">Clear cells</button></div>
+  </div>
+  <svg class="board" id="lines" role="group" aria-label="All placements of the blocks 5 and 4 in a row of 15 cells"></svg>
+</section>
+
+<section class="pair">
+  <div>
+    <h2>When logic stops, guess and learn</h2>
+    <p>Hard puzzles reach a point where no single line gives anything new. Then the solver has to guess. A wrong guess costs time, so it has to teach something.</p>
+    <p class="say" id="learnSay" aria-live="polite"></p>
+    <div class="controls"><button id="learnNext">Next</button><button id="learnBack" class="quiet">Back</button></div>
+    <p class="note" style="margin-top:1.5rem">A hard puzzle can need thousands of these rules. The solver keeps the useful ones, shortens them, and forgets the rest. Programs that solve logic problems use the same idea, called conflict-driven clause learning.</p>
+  </div>
+  <svg class="board" id="learn" role="img" aria-label="A 10 by 10 puzzle with three guesses that lead to a contradiction"></svg>
+</section>
+
+<section class="pair flip">
+  <div>
+    <h2>Make the first guess a good one</h2>
+    <p>Each line works out how likely each of its cells is to be filled. It passes that opinion to the lines that cross it. They update their own numbers and answer back. After some rounds the picture appears.</p>
+    <p id="oddsSay" aria-live="off"></p>
+    <p>Line logic alone leaves 370 of these 400 cells open. The odds are not proof, and on harder puzzles some of them are wrong. So the solver uses them only to choose its first guesses. This step made the biggest difference on the hardest puzzles.</p>
+  </div>
+  <div>
+    <svg class="board" id="odds" role="img" aria-label="A 20 by 20 puzzle where gray cells slowly turn dark or white"></svg>
+    <div class="controls"><button id="oddsPlay">Play</button><input id="oddsAt" type="range" min="0" max="40" value="0" aria-label="Round"></div>
+  </div>
+</section>
+
+<section>
+  <h2>Hard puzzles get every core</h2>
+  <p>After about 2 milliseconds without an answer, the solver starts more searches on the other cores. Each one makes different guesses. They share the solutions that they find and the short rules that they learn. The first search to finish stops the others.</p>
+</section>
+
+<section>
+  <h2>Results</h2>
+  <p>These are the 31 black-and-white puzzles from Jan Wolter's <a href="https://webpbn.com/survey/">survey of solvers</a>. Each square is one puzzle, placed by its time on one core of an Apple M1 Pro. The solver looks for a second solution too, which proves whether the first one is the only one.</p>
+  <svg class="chart" id="times" role="img" aria-label="Chart of solve times for 31 puzzles. 21 take less than 5 milliseconds and two take more than one second."></svg>
+  <p>The table shows the ten slowest. In the survey, which ends in 2013, no solver finished Knotty, Meow or Faase in 30 minutes.</p>
+  <div class="scroll"><table id="hard"><thead><tr><th>Puzzle</th><th>Size</th><th>1 core</th><th>10 cores</th></tr></thead><tbody></tbody></table></div>
+  <p class="note">Median of 3 runs on one core and 9 runs on ten cores. Times on ten cores change from run to run, because the searches race. Knotty took anything from 0.1 to 1.6 seconds.</p>
+  <p>On Wolter's 5,000 random 30x30 puzzles, one core needs 4.7 seconds in total and the slowest puzzle takes 0.23 seconds.</p>
+</section>
+
+<section>
+  <h2>Third place, because of distance</h2>
+  <p>puzzle-nonograms.com has a <a href="https://www.puzzle-nonograms.com/hall_robots.php">leaderboard for robots</a>. Its server starts a clock when it sends a puzzle and stops it when the answer comes back. Each square below is one millisecond of a 25x25 puzzle. Red is the time for this program to read, solve and answer.</p>
+  <p style="margin:0"><strong>From a laptop at home, 92 ms</strong></p><div class="ms" id="home"></div>
+  <p style="margin:0"><strong>From a data center near the server, 16 ms</strong></p><div class="ms" id="cloud"></div>
+  <p>Almost everything is travel time. Moving the program closer gained more than any faster code could.</p>
+  <div class="scroll"><table><thead><tr><th>Size</th><th>This solver</th><th>Rank</th><th>First place</th></tr></thead><tbody>
+    <tr><td>5x5</td><td>15 ms</td><td>3</td><td>6 ms</td></tr>
+    <tr><td>10x10</td><td>15 ms</td><td>3</td><td>6 ms</td></tr>
+    <tr><td>15x15</td><td>15 ms</td><td>3</td><td>7 ms</td></tr>
+    <tr><td>20x20</td><td>16 ms</td><td>3</td><td>9 ms</td></tr>
+    <tr><td>25x25</td><td>16 ms</td><td>3</td><td>4 ms</td></tr>
+  </tbody></table></div>
+  <p class="note">Robot leaderboard on 1 January 2027, under the name normdog. Red squares are approximate.</p>
+</section>
+
+<section>
+  <h2>How the answers are checked</h2>
+  <p>A separate program that shares no code with the solver checks every picture against its clues. The ten slowest puzzles passed in all eight orientations. On 400 random puzzles, most with several solutions, one core and eight cores found the same number of solutions. The tests also compare the solver with brute force on small puzzles.</p>
+  <p>This is not proof that it is the fastest solver in the world. <a href="https://github.com/hyouv/FastNonogramSolver">FastNonogramSolver</a> also solves Knotty, Meow and Faase, and the two have not raced on the same computer yet.</p>
+</section>
+
+<section>
+  <h2>Run it</h2>
+  <p>It is written in Rust and has no dependencies.</p>
+  <pre>git clone https://github.com/nbui23/nonograms
+cd nonograms
+cargo build --release
+target/release/nonograms bench 1000 25 1</pre>
+</section>
+<footer><p class="note">The animations on this page run a small solver in your browser. It uses the same ideas as the real one, but it is much slower.</p></footer>
+
+<script src="solve.js"></script>
+<script>
+const $ = id => document.getElementById(id), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const el = (tag, at, parent, text) => {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in at) e.setAttribute(k, at[k]);
+  if (text !== undefined) e.textContent = text;
+  parent?.append(e);
+  return e;
+};
+const blank = (h, w) => Array.from({ length: h }, () => Array(w).fill(.5));
+const parse = s => s.split("/").map(r => [...r].map(x => +(x === "#" || x === "1")));
+
+/** Draws a puzzle on `svg`, one unit per cell. */
+function board(svg, clues, unit, showClues = true) {
+  const h = clues[0].length, w = clues[1].length, L = showClues ? Math.max(...clues[0].map(c => c.length)) : 0, T = showClues ? Math.max(...clues[1].map(c => c.length)) : 0;
+  svg.setAttribute("viewBox", `${-L} ${-T} ${w + L} ${h + T}`);
+  svg.style.width = `calc(${w + L} * ${unit})`;
+  svg.style.height = `calc(${h + T} * ${unit})`;
+  el("rect", { x: 0, y: 0, width: w, height: h, class: "ground" }, svg);
+  const lights = [0, 1].map(a => clues[a].map((_, i) => el("rect", a ? { x: i, y: -T, width: 1, height: h + T, class: "light" } : { x: -L, y: i, width: w + L, height: 1, class: "light" }, svg)));
+  let d = "";
+  for (let i = 0; i <= w; i++) d += `M${i} 0V${h}`;
+  for (let i = 0; i <= h; i++) d += `M0 ${i}H${w}`;
+  el("path", { d, class: "grid" }, svg);
+  const cells = blank(h, w).map((row, r) => row.map((_, c) => [el("rect", { x: c + .29, y: r + .29, width: .42, height: .42, rx: .21, class: "dot" }, svg), el("rect", { x: c + .03, y: r + .03, width: .94, height: .94, class: "ink" }, svg)]));
+  el("rect", { x: 0, y: 0, width: w, height: h, class: "frame" }, svg);
+  if (showClues) clues.forEach((lines, a) => lines.forEach((clue, i) => (clue.length ? clue : [0]).forEach((n, k, all) => {
+    const back = k - all.length + .5;
+    el("text", a ? { x: i + .5, y: back + .24, class: "clue" } : { x: back, y: i + .74, class: "clue" }, svg, n);
+  })));
+  const top = el("g", {}, svg);
+  return {
+    cells, top,
+    show(g, wave) { g.forEach((row, r) => row.forEach((v, c) => [0, 1].forEach(k => {
+      const e = cells[r][c][k];
+      e.style.transitionDelay = wave && !calm ? `${wave(r, c)}ms` : "";
+      e.classList.toggle("on", v === k);
+      e.classList.remove("faded");
+    }))); },
+    light(a, i, wrong) { lights.flat().forEach(e => e.classList.remove("show", "wrong")); if (a !== undefined) lights[a][i].classList.add("show", ...(wrong ? ["wrong"] : [])); },
+  };
+}
+
+/** A play button and a slider for `last` + 1 frames. */
+function player(button, slider, last, ms, draw) {
+  let timer = 0;
+  slider.max = last;
+  const stop = () => { clearInterval(timer); timer = 0; button.textContent = +slider.value >= last ? "Replay" : "Play"; };
+  const go = n => { slider.value = n; draw(n); if (n >= last) stop(); };
+  const play = () => { if (+slider.value >= last) go(0); clearInterval(timer); timer = setInterval(() => go(+slider.value + 1), ms); button.textContent = "Pause"; };
+  button.onclick = () => timer ? stop() : play();
+  slider.oninput = () => { const n = +slider.value; stop(); draw(n); };
+  return { go, play };
+}
+const whenSeen = (e, f) => { const o = new IntersectionObserver(([x]) => { if (x.isIntersecting) { o.disconnect(); f(); } }, { threshold: .5 }); o.observe(e); };
+
+{ // The dog
+  const pic = parse(".....######........./....########......../...###.######......./.########.###......./##########.##......./##########.##......./.#########.##......./...#######.##......./.....######.#......./....#.#.#.#........./.....########......./.....#########....../.....##########...#./.....###########..##/.....############..#/.....#############.#/.....##.###########./.....##..##.######../....###..##.######../...####.###.#######.");
+  const clues = cluesOf(pic), { steps } = logic(clues, blank(20, 20)), b = board($("dog"), clues, "var(--u)");
+  const p = player($("dogPlay"), $("dogAt"), steps.length, 130, n => {
+    const g = blank(20, 20);
+    steps.slice(0, n).forEach(s => s.cells.forEach(([r, c, v]) => g[r][c] = v));
+    b.show(g);
+    const s = steps[n - 1];
+    n && n < steps.length ? b.light(s.a, s.i) : b.light();
+  });
+  if (calm) p.go(steps.length); else { p.go(0); setTimeout(p.play, 700); }
+}
+
+{ // One line
+  const clue = [5, 4], n = 15, svg = $("lines"), ways = [], known = Array(n).fill(.5);
+  for (let a = 0; a + 5 < n; a++) for (let b = a + 6; b + 4 <= n; b++) ways.push(Array.from({ length: n }, (_, i) => +((i >= a && i < a + 5) || (i >= b && i < b + 4))));
+  const H = .56, y0 = 1.7, end = y0 + ways.length * H + .7;
+  svg.setAttribute("viewBox", `-2.1 -.05 ${n + 2.2} ${end + 1.1}`);
+  const row = (y, h) => { let d = ""; for (let i = 0; i <= n; i++) d += `M${i} ${y}v${h}`; el("path", { d: d + `M0 ${y}h${n}M0 ${y + h}h${n}`, class: "grid" }, svg); };
+  const marks = y => Array.from({ length: n }, (_, i) => [el("rect", { x: i + .29, y: y + .29, width: .42, height: .42, rx: .21, class: "dot" }, svg), el("rect", { x: i + .03, y: y + .03, width: .94, height: .94, class: "ink" }, svg)]);
+  row(0, 1); row(end, 1);
+  const top = marks(0), sum = marks(end);
+  for (const y of [0, end]) el("rect", { x: 0, y, width: n, height: 1, class: "frame" }, svg);
+  clue.forEach((c, i) => el("text", { x: -1.5 + i * .9, y: .74, class: "clue" }, svg, c));
+  const list = el("g", { class: "ways" }, svg);
+  const groups = ways.map((w, k) => { const g = el("g", { class: "way" }, list); w.forEach((v, i) => v && el("rect", { x: i + .04, y: y0 + k * H + .04, width: .92, height: H - .1 }, g)); return g; });
+  const set = (m, v) => [0, 1].forEach(k => m[k].classList.toggle("on", v === k));
+  let timer = 0;
+  const draw = (upTo = ways.length) => {
+    const fits = ways.map(w => w.every((v, i) => known[i] === .5 || known[i] === v)), seen = ways.filter((_, k) => fits[k] && k < upTo);
+    groups.forEach((g, k) => { g.classList.toggle("out", !fits[k] || k >= upTo); g.classList.toggle("now", upTo < ways.length && k === upTo - 1 && fits[k]); });
+    known.forEach((v, i) => { set(top[i], v); set(sum[i], seen.length && seen.every(w => w[i] === seen[0][i]) ? seen[0][i] : .5); });
+  };
+  const halt = () => { clearInterval(timer); timer = 0; draw(); };
+  const run = () => { clearInterval(timer); let k = 0; timer = setInterval(() => ++k > ways.length ? halt() : draw(k), 170); };
+  known.forEach((_, i) => {
+    const hit = el("rect", { x: i, y: 0, width: 1, height: 1, class: "pick", tabindex: 0, role: "button", "aria-label": `Cell ${i + 1}` }, svg);
+    hit.onclick = () => {
+      const old = known[i], fits = v => (known[i] = v, ways.some(w => w.every((x, j) => known[j] === .5 || known[j] === x)));
+      for (let v = old; ;) { v = v === .5 ? 1 : v === 1 ? 0 : .5; if (fits(v)) break; } // skip values that leave no placement
+      halt();
+    };
+    hit.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); hit.onclick(); } };
+  });
+  $("linePlay").onclick = run;
+  $("lineClear").onclick = () => { known.fill(.5); halt(); };
+  draw();
+  if (!calm) whenSeen(svg, run);
+}
+
+{ // Guess and learn
+  const clues = cluesOf(parse("0011000011/0100101100/0000100010/1111111101/1010000010/1011000011/1100010000/1100100100/1011010100/1100100100"));
+  const G = [[9, 4, 1], [0, 2, 1], [1, 6, 0]], b = board($("learn"), clues, "min(38px, (100vw - 40px) / 15)"), say = $("learnSay");
+  const put = (g, [r, c, v]) => { const n = g.map(x => [...x]); n[r][c] = v; return n; };
+  const open = g => g.flat().filter(x => x === .5).length, base = logic(clues, blank(10, 10)).g;
+  const one = logic(clues, put(base, G[0])), two = logic(clues, put(one.g, G[1])), three = logic(clues, put(two.g, G[2])), fixed = put(one.g, [1, 6, 1]), all = logic(clues, fixed).g;
+  const cell = ([r, c]) => `row ${r + 1}, column ${c + 1}`, count = (a, z) => open(a) - open(z) - 1;
+  const frames = [
+    [base, `Line logic fills in ${100 - open(base)} cells and then stops. ${open(base)} cells are still open.`, []],
+    [one.g, `Guess 1: ${cell(G[0])} is filled. Line logic follows with ${count(base, one.g)} more cells.`, [0]],
+    [two.g, `Guess 2: ${cell(G[1])} is filled. That gives ${count(one.g, two.g)} more.`, [0, 1]],
+    [three.g, `Guess 3: ${cell(G[2])} is empty. Now ${three.bad[0] ? "column" : "row"} ${three.bad[1] + 1} is impossible. <b>At least one guess is wrong.</b>`, [0, 1, 2], three.bad],
+    [three.g, `Which guesses caused it? Guesses 1 and 3 give a contradiction on their own. Guess 2 had nothing to do with it.`, [0, 1, 2], null, true],
+    [fixed, `So the solver writes down a rule: <span class="rule">if ${cell(G[0])} is filled, then ${cell(G[2])} is filled.</span> It goes back to guess 1, and the rule settles the other cell at once.`, [0], null, false, G[2]],
+    [all, `This time line logic finishes the puzzle. In a bigger search, the same rule also stops every later branch that repeats the mistake.`, []],
+  ];
+  let at = 0;
+  const draw = back => {
+    const [g, text, rings, bad, blame, forced] = frames[at], from = rings.length ? G[rings.at(-1)] : [5, 5];
+    b.show(g, back ? null : (r, c) => 45 * (Math.abs(r - from[0]) + Math.abs(c - from[1])));
+    b.light(...(bad ? [...bad, true] : []));
+    if (blame) two.g.forEach((row, r) => row.forEach((v, c) => { if (one.g[r][c] === .5 && v !== .5) b.cells[r][c].forEach(e => e.classList.add("faded")); }));
+    b.top.replaceChildren();
+    rings.forEach(k => { const [r, c] = G[k], old = blame && k === 1 ? " old" : ""; el("rect", { x: c, y: r, width: 1, height: 1, class: "ring" + old }, b.top); el("text", { x: c + .98, y: r + .22, class: "ringnum" + old }, b.top, k + 1); });
+    if (forced) el("rect", { x: forced[1], y: forced[0], width: 1, height: 1, class: "ring", style: "stroke:#e0b800" }, b.top);
+    say.innerHTML = text;
+    $("learnBack").disabled = !at;
+    $("learnNext").textContent = at === frames.length - 1 ? "Start again" : "Next";
+  };
+  $("learnNext").onclick = () => { at = (at + 1) % frames.length; draw(!at); };
+  $("learnBack").onclick = () => { at--; draw(true); };
+  draw(true);
+}
+
+{ // Odds
+  const pic = parse("11000101111101100100/10100010001110100110/01011101010100111100/11110001011001110100/10010110011001100011/01011010010110001101/10101001110111110001/10110111100100000110/00101011100010000011/01010010011011000001/01011001100100011010/00101001011011011100/01100001100110010011/01111100000101100011/11111110001001100001/11100100000011110001/00101101100001110011/10001001100101011100/01011101111101111100/10110011100001000001");
+  const clues = cluesOf(pic), rounds = odds(clues, 40), svg = $("odds"), b = board(svg, clues, "min(25px, (100vw - 40px) / 20)", false);
+  const ink = b.cells.map(r => r.map(([dot, e]) => { dot.remove(); e.style.transform = "none"; e.style.transition = "none"; return e; }));
+  const p = player($("oddsPlay"), $("oddsAt"), 40, 140, n => {
+    let right = 0;
+    rounds[n].forEach((row, r) => row.forEach((v, c) => { ink[r][c].style.opacity = v; right += v !== .5 && (v > .5) === !!pic[r][c]; }));
+    $("oddsSay").innerHTML = n ? `<strong>Round ${n}: ${right} of 400 cells lean the right way.</strong>` : "<strong>At the start, every cell is fifty-fifty.</strong>";
+  });
+  p.go(calm ? 40 : 0);
+  if (!calm) whenSeen(svg, p.play);
+}
+
+{ // Results
+  const hard = [["Knotty", "40x40", 3848, 169], ["Thing", "36x42", 1235, 616], ["Faase", "80x95", 430, 371], ["Gettys", "99x59", 120, 71], ["Meow", "75x50", 109, 81], ["9-Dom", "19x19", 72, 57], ["Marley", "52x63", 57, 28], ["Lion", "47x47", 44, 36], ["Sierp", "47x40", 41, 35], ["Nature", "50x40", 35, 28]];
+  const ms = { "webpbn 1": 0.015, "webpbn 6": 0.032, "webpbn 16": 0.042, "webpbn 21": 0.017, "webpbn 23": 0.028, "webpbn 27": 0.025, "webpbn 65": 0.129, "webpbn 436": 0.72, "webpbn 529": 0.059, "webpbn 803": 1.896, "webpbn 1611": 0.166, "webpbn 1694": 0.343, "webpbn 2040": 4.121, "webpbn 2413": 0.031, "webpbn 2556": 0.689, "webpbn 3541": 0.419, "webpbn 4645": 0.827, "webpbn 6574": 2.108, "webpbn 6739": 1.343, "webpbn 7604": 0.144, "webpbn 10810": 2.925 };
+  hard.forEach(([name, , one]) => ms[name] = one);
+  const nice = t => t >= 1000 ? (t / 1000).toFixed(2) + " s" : Math.round(t) + " ms";
+  hard.forEach(r => { const tr = $("hard").tBodies[0].insertRow(); [r[0], r[1], nice(r[2]), nice(r[3])].forEach(t => tr.insertCell().textContent = t); });
+  const svg = $("times"), per = 4, bins = {}, H = 4;
+  let d = "";
+  for (let i = 0; i <= 6 * per; i++) d += `M${i} 0V${H}`;
+  for (let i = 0; i <= H; i++) d += `M0 ${i}H${6 * per}`;
+  svg.setAttribute("viewBox", `-1 0 ${6 * per + 2} ${H + 1.2}`);
+  el("path", { d, class: "grid", stroke: "#c9dcef", "stroke-width": .03 }, svg);
+  Object.entries(ms).sort((a, b) => a[1] - b[1]).forEach(([name, t]) => {
+    const x = Math.floor((Math.log10(t) + 2) * per), y = H - (bins[x] = (bins[x] || 0) + 1);
+    el("title", {}, el("rect", { x: x + .03, y: y + .03, width: .94, height: .94, fill: "#1d2f8f" }, svg), `${name}: ${t < 1 ? t.toFixed(2) + " ms" : nice(t)}`);
+  });
+  el("path", { d: `M0 ${H}H${6 * per}`, stroke: "#1d2f8f", "stroke-width": .08 }, svg);
+  ["0.01 ms", "0.1 ms", "1 ms", "10 ms", "0.1 s", "1 s", "10 s"].forEach((t, i) => el("text", { x: i * per, y: H + 1, class: "axis" }, svg, t));
+  for (const [id, n, us] of [["home", 92, 2], ["cloud", 16, 1]]) $(id).innerHTML = Array.from({ length: n }, (_, i) => `<i${i >= n / 2 && i < n / 2 + us ? ' class="us"' : ""}></i>`).join("");
+}
+</script>
+</body>
+</html>
