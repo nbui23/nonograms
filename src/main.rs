@@ -271,17 +271,15 @@ fn main() {
                 let clues = parse(&std::fs::read_to_string(f).unwrap()).unwrap();
                 let (ms, r) = timed(&clues, num(1, 1) as usize);
                 let name = f.rsplit('/').next().unwrap().to_string();
-                if args.len() < 100 {
-                    println!(
-                        "{name} {}x{}: {} solution(s), {ms:.3} ms, {} nodes, {} probes{}",
-                        clues[1].len(),
-                        clues[0].len(),
-                        r.sols.len(),
-                        r.nodes,
-                        r.probes,
-                        if r.done { " (learned)" } else { "" }
-                    );
-                }
+                println!(
+                    "{name} {}x{}: {} solution(s), {ms:.3} ms, {} nodes, {} probes{}",
+                    clues[1].len(),
+                    clues[0].len(),
+                    r.sols.len(),
+                    r.nodes,
+                    r.probes,
+                    if r.done { " (learned)" } else { "" }
+                );
                 t.push((ms, name));
             }
             report("files", t);

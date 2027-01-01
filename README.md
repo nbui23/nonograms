@@ -32,3 +32,19 @@ cargo test --release
 ```
 
 The tests compare the solver with brute force on small puzzles.
+
+The scripts in `tools` need Python 3. Each one starts with a description of its arguments.
+
+- `check.py` makes sure that pictures fit the clues. It shares no code with the solver.
+- `timing.py` measures the time for a set of puzzles with different thread counts.
+- `turn.py` writes a puzzle in its 8 orientations, for fairer timing.
+- `same.py` makes sure that one thread and many threads find the same number of solutions.
+
+```
+target/release/nonograms 2 < a.non | python3 tools/check.py a.non
+python3 tools/timing.py target/release/nonograms 2 1,8 *.non
+```
+
+## License
+
+MIT
