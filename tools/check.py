@@ -1,4 +1,4 @@
-"""nonograms 2 < puzzle.non | python3 tools/check.py puzzle.non
+"""inkling 2 < puzzle.non | python3 tools/check.py puzzle.non
 
 Makes sure that every picture fits every clue and that no picture repeats. Shares no code with the solver."""
 import sys

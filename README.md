@@ -1,8 +1,8 @@
-# nonograms
+# inkling
 
 A fast solver for black-and-white nonograms, written in Rust with no dependencies.
 
-[See how it works, with live animations](https://nbui23.github.io/nonograms/)
+[See how it works, with live animations](https://nbui23.github.io/inkling/)
 
 A typical random 25x25 puzzle takes less than 0.1 ms. The solver also finishes Knotty, Meow and Faase. In Jan Wolter's [2013 survey](https://webpbn.com/survey/), no solver finished those three in 30 minutes.
 
@@ -10,14 +10,14 @@ A typical random 25x25 puzzle takes less than 0.1 ms. The solver also finishes K
 
 ```
 cargo build --release
-printf 'width 3\nheight 3\nrows\n1,1\n1\n3\ncolumns\n1,1\n2\n1,1\n' | target/release/nonograms 2
+printf 'width 3\nheight 3\nrows\n1,1\n1\n3\ncolumns\n1,1\n2\n1,1\n' | target/release/inkling 2
 ```
 
 The number is the maximum count of solutions to find. Use 2 to learn if a puzzle has only one solution.
 
 ```
-target/release/nonograms bench 1000 25 1       # 1000 random 25x25 puzzles, seed 1
-target/release/nonograms files 1 a.non b.non   # time for each file
+target/release/inkling bench 1000 25 1       # 1000 random 25x25 puzzles, seed 1
+target/release/inkling files 1 a.non b.non   # time for each file
 ```
 
 Hard puzzles use all cores. Set `THREADS=1` to use one core.
@@ -70,8 +70,8 @@ The scripts in `tools` need Python 3. Each one starts with a description of its 
 - `same.py` makes sure that one thread and many threads find the same number of solutions.
 
 ```
-target/release/nonograms 2 < a.non | python3 tools/check.py a.non
-python3 tools/timing.py target/release/nonograms 2 1,8 *.non
+target/release/inkling 2 < a.non | python3 tools/check.py a.non
+python3 tools/timing.py target/release/inkling 2 1,8 *.non
 ```
 
 ## License

@@ -2,9 +2,9 @@
 //! `learn.rs`: a second engine for hard puzzles that learns a rule from every contradiction.
 //! `odds.rs`: first guesses for that engine, from belief propagation.
 //! Hard puzzles use all cores. Set the environment variable `THREADS` to use fewer.
-//! `nonograms [max_solutions] < puzzle.non`
-//! `nonograms bench [count] [size] [seed]`      random puzzles, first solution
-//! `nonograms files <max_solutions> <file>...`  `.non` files or 0/1 grids
+//! `inkling [max_solutions] < puzzle.non`
+//! `inkling bench [count] [size] [seed]`      random puzzles, first solution
+//! `inkling files <max_solutions> <file>...`  `.non` files or 0/1 grids
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};

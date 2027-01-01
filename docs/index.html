@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A nonogram solver that learns from its mistakes</title>
+<title>Inkling, a nonogram solver that learns from its mistakes</title>
 <meta name="description" content="How a fast nonogram solver works, with live animations and measured results.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3'%3E%3Cpath fill='%231d2f8f' d='M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM0 2h3v1H0z'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -103,10 +103,10 @@ footer { padding-block: 4rem; }
 
 <header class="hero"><div class="hero-in pair">
   <div class="words">
-    <h1>This nonogram solver learns from its mistakes</h1>
+    <h1>Inkling solves nonograms and learns from its mistakes</h1>
     <p>The numbers say how long each run of filled cells is, in order. From those numbers alone you have to find the picture.</p>
-    <p>A typical random 25x25 puzzle takes this solver less than 0.1 milliseconds. It also solves three puzzles that no solver in the best-known survey could finish.</p>
-    <p><a href="https://github.com/nbui23/nonograms">Code on GitHub</a></p>
+    <p>A typical random 25x25 puzzle takes Inkling less than 0.1 milliseconds. It also solves three puzzles that no solver in the best-known survey could finish.</p>
+    <p><a href="https://github.com/nbui23/inkling">Code on GitHub</a></p>
   </div>
   <div class="sheet">
     <svg class="board" id="dog" role="img" aria-label="A 20 by 20 nonogram that fills in line by line and shows a sitting dog"></svg>
@@ -189,10 +189,10 @@ footer { padding-block: 4rem; }
 <section>
   <h2>Run it</h2>
   <p>It is written in Rust and has no dependencies.</p>
-  <pre>git clone https://github.com/nbui23/nonograms
-cd nonograms
+  <pre>git clone https://github.com/nbui23/inkling
+cd inkling
 cargo build --release
-target/release/nonograms bench 1000 25 1</pre>
+target/release/inkling bench 1000 25 1</pre>
 </section>
 <footer><p class="note">The animations on this page run a small solver in your browser. It uses the same ideas as the real one, but it is much slower.</p></footer>
 
